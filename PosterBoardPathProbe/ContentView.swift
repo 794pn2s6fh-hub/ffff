@@ -4,9 +4,10 @@ import UIKit
 struct ContentView: View {
     @State private var isRunning = false
     @State private var path: String?
-    @State private var logText = "Ready.\nTap the button to query LSApplicationProxy."
+    @State private var logText = "Ready.\nRun the MCMAppDataContainer test first."
     @State private var resultTitle = "Not tested"
     @State private var resultSymbol = "questionmark.circle"
+    @State private var activeMethod = "MCMAppDataContainer"
 
     var body: some View {
         NavigationStack {
@@ -15,7 +16,7 @@ struct ContentView: View {
                     VStack(alignment: .leading, spacing: 7) {
                         Text("PosterBoard Container")
                             .font(.title2.weight(.bold))
-                        Text("A single-API diagnostic for iOS 26–27")
+                        Text("Private API diagnostic · iOS 26–27")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                         Text("Bundle ID: com.apple.PosterBoard")
@@ -23,20 +24,38 @@ struct ContentView: View {
                             .foregroundStyle(.secondary)
                     }
 
-                    Button(action: runProbe) {
+                    Button {
+                        runProbe(useMCM: true)
+                    } label: {
                         HStack(spacing: 9) {
-                            if isRunning {
+                            if isRunning && activeMethod == "MCMAppDataContainer" {
                                 ProgressView().tint(.white)
                             } else {
-                                Image(systemName: "magnifyingglass")
+                                Image(systemName: "shippingbox")
                             }
-                            Text(isRunning ? "Checking…" : "Get Container Path")
+                            Text(isRunning && activeMethod == "MCMAppDataContainer" ? "Checking MCM…" : "Test MCM Data Container")
                                 .fontWeight(.semibold)
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 5)
                     }
                     .buttonStyle(.borderedProminent)
+                    .disabled(isRunning)
+
+                    Button {
+                        runProbe(useMCM: false)
+                    } label: {
+                        HStack(spacing: 9) {
+                            if isRunning && activeMethod == "LSApplicationProxy" {
+                                ProgressView()
+                            } else {
+                                Image(systemName: "arrow.counterclockwise")
+                            }
+                            Text("Repeat LSApplicationProxy Test")
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
                     .disabled(isRunning)
 
                     VStack(alignment: .leading, spacing: 10) {
@@ -86,7 +105,7 @@ struct ContentView: View {
                     VStack(alignment: .leading, spacing: 5) {
                         Text("Scope")
                             .font(.headline)
-                        Text("This test only calls LSApplicationProxy.applicationProxyForIdentifier(\"com.apple.PosterBoard\") and dataContainerURL. It does not use MobileInstallationProxy, LocalDevice, a pairing file, container-manager queries, exploits, or filesystem access.")
+                        Text("The MCM test calls MCMAppDataContainer.containerWithIdentifier:createIfNecessary:existed:error: for com.apple.PosterBoard with createIfNecessary = NO, then reads only the returned object's url property. It does not create a missing container, enumerate containers, read metadata, inspect the filesystem, or use MobileInstallationProxy, LocalDevice, pairing files, or exploits.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -100,15 +119,16 @@ struct ContentView: View {
         .preferredColorScheme(.dark)
     }
 
-    private func runProbe() {
+    private func runProbe(useMCM: Bool) {
         isRunning = true
         path = nil
-        resultTitle = "Running probe…"
+        activeMethod = useMCM ? "MCMAppDataContainer" : "LSApplicationProxy"
+        resultTitle = "Running \(activeMethod)…"
         resultSymbol = "hourglass"
-        logText = "Starting LSApplicationProxy lookup…"
+        logText = "Starting \(activeMethod) lookup…"
 
         DispatchQueue.global(qos: .userInitiated).async {
-            let result = PosterBoardLookup.run()
+            let result = useMCM ? PosterBoardLookup.runMCM() : PosterBoardLookup.runLS()
             let success = result["success"] as? Bool ?? false
             let returnedPath = result["path"] as? String
             let returnedLog = result["log"] as? String ?? "No diagnostic text returned."
